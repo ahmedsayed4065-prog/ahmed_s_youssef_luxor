@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product Management App</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font family -->
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+    </style>
+    <!-- Load Supabase Client library -->
+    <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+</head>
+<body class="min-h-screen p-4 md:p-8">
+
+    <div class="max-w-4xl mx-auto bg-white p-6 rounded-xl shadow-2xl">
+        <header class="mb-8 text-center">
+            <h1 class="text-4xl font-extrabold text-gray-800"> Product Management Hub</h1>
+              <h2 class="text-4xl font-extrabold text-gray-800"> ahmed sayed youssef</h2>
+            <p class="text-gray-500 mt-2">Manage your inventory with instant CRUD operations via Supabase.</p>
+        </header>
+
+        <!-- Product Addition Form -->
+        <section class="mb-8 p-6 bg-indigo-50 rounded-lg shadow-inner">
+            <h2 class="text-2xl font-semibold mb-4 text-indigo-700">Add New Product</h2>
+            <form id="productForm" class="flex flex-col md:flex-row gap-4">
+                <input
+                    type="text"
+                    id="productNameInput"
+                    placeholder="Enter product name (e.g., Ultra Monitor 27-inch)"
+                    required
+                    class="flex-grow p-3 border border-indigo-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 transition duration-150 shadow-sm"
+                >
+                <button
+                    type="submit"
+                    class="bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-lg transition duration-300 ease-in-out transform hover:scale-[1.02] shadow-md"
+                >
+                    Add Product
+                </button>
+            </form>
+            <p id="message" class="mt-4 text-sm font-medium text-gray-600 hidden"></p>
+        </section>
+
+        <!-- Product List Table -->
+        <section>
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Current Inventory</h2>
+            <div class="overflow-x-auto rounded-lg shadow-lg">
+                <table class="min-w-full bg-white border-collapse">
+                    <thead class="bg-gray-100 border-b border-gray-200">
+                        <tr>
+                            <th class="py-3 px-6 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">ID</th>
+                            <th class="py-3 px-6 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Name</th>
+                            <th class="py-3 px-6 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="productsTableBody" class="divide-y divide-gray-200">
+                        <!-- Products will be dynamically inserted here -->
+                    </tbody>
+                </table>
+            </div>
+            <p id="loadingMessage" class="mt-4 text-center text-gray-500">Loading products...</p>
+        </section>
+    </div>
+
+    <script>
+        // ===================================================================
+        // 🚨 IMPORTANT: Replace with your actual Supabase URL and Key
+        // ===================================================================
+        const supabaseUrl = 'https://nyoacqghvvbekxzqhzet.supabase.co';
+        const supabaseKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im55b2FjcWdodnZiZWt4enFoemV0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ2ODkyODMsImV4cCI6MjA4MDI2NTI4M30.V23Ea7rQLN3GOV4ZgGFVFJSdUyl24ZXcb39hSdeeJ1I ';
+
+        const supabase = window.supabase;
+        const supabaseClient = supabase.createClient(supabaseUrl, supabaseKey);
+        const TABLE_NAME = 'products';
+
+        // UI elements
+        const form = document.getElementById('productForm');
+        const productNameInput = document.getElementById('productNameInput');
+        const productsTableBody = document.getElementById('productsTableBody');
+        const messageDisplay = document.getElementById('message');
+        const loadingMessage = document.getElementById('loadingMessage');
+
+        // --- Utility Functions ---
+
+        /**
+         * Displays a status message to the user.
+         * @param {string} text - The message content.
+         * @param {string} type - 'success', 'error', or 'info'.
+         */
+        function showMessage(text, type = 'info') {
+            messageDisplay.textContent = text;
+            messageDisplay.classList.remove('hidden', 'text-green-600', 'text-red-600', 'text-gray-600');
+            if (type === 'success') {
+                messageDisplay.classList.add('text-green-600');
+            } else if (type === 'error') {
+                messageDisplay.classList.add('text-red-600');
+            } else {
+                messageDisplay.classList.add('text-gray-600');
+            }
+        }
+
+        /**
+         * Renders the product table row.
+         * @param {Object} product - The product object {id, name}.
+         * @returns {string} The HTML string for the table row.
+         */
+        function renderProductRow(product) {
+            return `
+                <tr id="row-${product.id}" class="hover:bg-gray-50 transition duration-150">
+                    <td class="py-4 px-6 text-sm font-medium text-gray-900">${product.id}</td>
+                    <td id="name-${product.id}" class="py-4 px-6 text-sm text-gray-600 product-name-cell">
+                        ${product.name}
+                    </td>
+                    <td class="py-4 px-6 text-right text-sm font-medium whitespace-nowrap">
+                        <button 
+                            onclick="handleEditClick(${product.id}, '${product.name}')" 
+                            id="edit-btn-${product.id}"
+                            class="bg-yellow-500 hover:bg-yellow-600 text-white py-1 px-3 rounded-md mr-2 transition duration-150"
+                        >
+                            Edit
+                        </button>
+                        <button 
+                            onclick="deleteProduct(${product.id})" 
+                            class="bg-red-600 hover:bg-red-700 text-white py-1 px-3 rounded-md transition duration-150"
+                        >
+                            Delete
+                        </button>
+                    </td>
+                </tr>
+            `;
+        }
+
+        // --- CRUD Operations ---
+
+        /**
+         * Reads all products from the Supabase table.
+         */
+        async function fetchProducts() {
+            loadingMessage.classList.remove('hidden');
+            productsTableBody.innerHTML = ''; // Clear existing list
+
+            const { data, error } = await supabaseClient
+                .from(TABLE_NAME)
+                .select('*')
+                .order('id', { ascending: false });
+
+            loadingMessage.classList.add('hidden');
+
+            if (error) {
+                console.error('Error fetching products:', error.message);
+                showMessage('Error loading products: ' + error.message, 'error');
+                return;
+            }
+
+            if (data && data.length > 0) {
+                data.forEach(product => {
+                    productsTableBody.insertAdjacentHTML('beforeend', renderProductRow(product));
+                });
+            } else {
+                productsTableBody.innerHTML = '<tr><td colspan="3" class="text-center py-4 text-gray-500">No products found. Add one!</td></tr>';
+            }
+        }
+
+        /**
+         * Creates a new product and inserts it into the database.
+         * @param {string} name - The name of the product.
+         */
+        async function addProduct(name) {
+            if (!name) return;
+
+            const { error } = await supabaseClient
+                .from(TABLE_NAME)
+                .insert([{ name: name }]);
+
+            if (error) {
+                console.error('Error inserting product:', error.message);
+                showMessage('Error adding product: ' + error.message, 'error');
+                return;
+            }
+
+            showMessage('Product added successfully!', 'success');
+            productNameInput.value = ''; // Clear input
+            fetchProducts(); // Refresh the list
+        }
+
+        /**
+         * Deletes a product by its ID.
+         * @param {number} id - The ID of the product to delete.
+         */
+        async function deleteProduct(id) {
+            if (!confirm(`Are you sure you want to delete product ID ${id}?`)) {
+                return;
+            }
+
+            const { error } = await supabaseClient
+                .from(TABLE_NAME)
+                .delete()
+                .eq('id', id);
+
+            if (error) {
+                console.error('Error deleting product:', error.message);
+                showMessage('Error deleting product: ' + error.message, 'error');
+                return;
+            }
+
+            showMessage(`Product ID ${id} deleted successfully.`, 'success');
+            fetchProducts(); // Refresh the list
+        }
+
+        /**
+         * Updates the product name in the database.
+         * @param {number} id - The ID of the product to update.
+         * @param {string} newName - The new name for the product.
+         */
+        async function updateProduct(id, newName) {
+            const { error } = await supabaseClient
+                .from(TABLE_NAME)
+                .update({ name: newName })
+                .eq('id', id);
+
+            if (error) {
+                console.error('Error updating product:', error.message);
+                showMessage('Error updating product: ' + error.message, 'error');
+                return;
+            }
+
+            showMessage(`Product ID ${id} updated to "${newName}".`, 'success');
+            fetchProducts(); // Refresh the list to revert UI
+        }
+        
+        // --- UI Event Handlers ---
+
+        /**
+         * Handles the click event for the 'Add Product' form submission.
+         */
+        form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const name = productNameInput.value.trim();
+            if (name) {
+                addProduct(name);
+            }
+        });
+
+        /**
+         * Toggles the table cell between view mode and edit mode (input field).
+         * @param {number} id - The product ID.
+         * @param {string} currentName - The current name of the product.
+         */
+        function handleEditClick(id, currentName) {
+            const nameCell = document.getElementById(`name-${id}`);
+            const editBtn = document.getElementById(`edit-btn-${id}`);
+
+            // If the cell is already in edit mode, this should handle saving
+            if (editBtn.textContent === 'Save') {
+                const newName = nameCell.querySelector('input').value.trim();
+                
+                // Validate and update
+                if (newName && newName !== currentName) {
+                    updateProduct(id, newName);
+                } else {
+                    // Revert to view mode without saving if name is empty or unchanged
+                    nameCell.innerHTML = newName || currentName;
+                }
+                
+                // Revert button state
+                editBtn.textContent = 'Edit';
+                editBtn.classList.remove('bg-green-600', 'hover:bg-green-700');
+                editBtn.classList.add('bg-yellow-500', 'hover:bg-yellow-600');
+                
+            } else {
+                // Change to edit mode
+                
+                // Replace text with input field
+                nameCell.innerHTML = `
+                    <input type="text" value="${currentName}" 
+                           class="w-full border border-gray-300 rounded-md p-1 text-sm focus:ring-indigo-500 focus:border-indigo-500"
+                           onkeypress="if(event.key === 'Enter') { handleEditClick(${id}, '${currentName}') }"
+                    >
+                `;
+                
+                // Focus the new input field
+                nameCell.querySelector('input').focus();
+                
+                // Change button text and color to 'Save'
+                editBtn.textContent = 'Save';
+                editBtn.classList.remove('bg-yellow-500', 'hover:bg-yellow-600');
+                editBtn.classList.add('bg-green-600', 'hover:bg-green-700');
+            }
+        }
+
+        // Expose function to global scope so it can be called from onclick attribute
+        window.deleteProduct = deleteProduct;
+        window.handleEditClick = handleEditClick;
+
+        // --- Initialization ---
+        document.addEventListener('DOMContentLoaded', fetchProducts);
+
+    </script>
+</body>
+</html>
